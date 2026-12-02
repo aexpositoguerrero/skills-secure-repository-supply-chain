@@ -1,0 +1,46 @@
+name: Find Exercise Issue
+
+on:
+  workflow_call:
+    outputs:
+      issue-url:
+        value: ${{ jobs.find_exercise.outputs.issue-url }}
+      issue-number:
+        value: ${{ jobs.find_exercise.outputs.issue-number }}
+
+permissions:
+  issues: read
+
+jobs:
+  find_exercise:
+    name: Find exercise by issue title
+    runs-on: ubuntu-latest
+    outputs:
+      issue-url: ${{ steps.find-exercise-issue.outputs.ISSUE_URL }}
+      issue-number: ${{ steps.find-exercise-issue.outputs.ISSUE_NUMBER }}
+    steps:
+      - id: find-exercise-issue
+        uses: actions/github-script@v8
+        with:
+          script: |
+            let cursor = null;
+            do {
+              const { repository } = await github.graphql(`
+                query($owner: String!, $repo: String!, $cursor: String) {
+                  repository(owner: $owner, name: $repo) {
+                    issues(first: 100, after: $cursor, orderBy: {field: CREATED_AT, direction: DESC}) {
+                      nodes { number title url }
+                      pageInfo { hasNextPage endCursor }
+                    }
+                  }
+                }
+              `, { ...context.repo, cursor });
+              const issue = repository.issues.nodes.find(issue => issue.title.includes('Exercise'));
+              if (issue) {
+                core.setOutput('ISSUE_URL', issue.url);
+                core.setOutput('ISSUE_NUMBER', issue.number);
+                return;
+              }
+              cursor = repository.issues.pageInfo.hasNextPage ? repository.issues.pageInfo.endCursor : null;
+            } while (cursor);
+            throw new Error('No exercise issue found');
